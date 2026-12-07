@@ -3841,7 +3841,14 @@ User request: $prompt"""
                 } else {
                     prompt
                 }
-                runQuery(effectivePrompt, profiles, chartImage)
+                val (temperature, maxTokens) = generationForMode()
+                runQuery(
+                    effectivePrompt,
+                    profiles,
+                    chartImage,
+                    temperature = temperature,
+                    maxTokens = maxTokens,
+                )
             } catch (e: Exception) {
                 ApiResult(null, "Could not read the selected chart image: ${e.message ?: e.javaClass.simpleName}")
             }
@@ -4311,6 +4318,8 @@ User request: $prompt"""
         chartImageBase64: String? = null,
         minimal: Boolean = false,
         instructionOverride: String? = null,
+        temperature: Double = 0.9,
+        maxTokens: Int = 2048,
     ): ApiResult {
         if (profiles.isEmpty()) return ApiResult(null, "No valid API profiles are configured.")
         val failures = mutableListOf<String>()
@@ -4344,6 +4353,8 @@ User request: $prompt"""
                 chartImageBase64,
                 minimal,
                 instructionOverride,
+                temperature,
+                maxTokens,
             )
             val latency = System.currentTimeMillis() - started
             val error = result.error
@@ -4441,13 +4452,21 @@ User request: $prompt"""
         chartImageBase64: String? = null,
         minimal: Boolean = false,
         instructionOverride: String? = null,
+        temperature: Double = 0.9,
+        maxTokens: Int = 2048,
     ): ApiResult = when (profile.provider) {
         "openai", "openrouter", "groq", "together", "opencode" ->
-            runOpenAiCompatibleQuery(prompt, profile, chartImageBase64, minimal, instructionOverride)
+            runOpenAiCompatibleQuery(
+                prompt, profile, chartImageBase64, minimal, instructionOverride,
+                temperature, maxTokens,
+            )
         "anthropic" ->
-            runAnthropicQuery(prompt, profile, minimal, instructionOverride)
+            runAnthropicQuery(prompt, profile, minimal, instructionOverride, temperature, maxTokens)
         else ->
-            runGeminiQuery(prompt, profile, chartImageBase64, minimal, instructionOverride)
+            runGeminiQuery(
+                prompt, profile, chartImageBase64, minimal, instructionOverride,
+                temperature, maxTokens,
+            )
     }
 
     private fun runGeminiQuery(
@@ -4456,6 +4475,8 @@ User request: $prompt"""
         chartImageBase64: String? = null,
         minimal: Boolean = false,
         instructionOverride: String? = null,
+        temperature: Double = 0.9,
+        maxTokens: Int = 2048,
     ): ApiResult {
         return try {
             val url = HttpUrl.Builder()
@@ -4493,8 +4514,8 @@ User request: $prompt"""
                 .put(
                     "generationConfig",
                     JSONObject()
-                        .put("temperature", 0.9)
-                        .put("maxOutputTokens", 2048)
+                        .put("temperature", temperature)
+                        .put("maxOutputTokens", maxTokens)
                         .put("topP", 1.0),
                 )
 
@@ -4559,6 +4580,8 @@ User request: $prompt"""
         chartImageBase64: String? = null,
         minimal: Boolean = false,
         instructionOverride: String? = null,
+        temperature: Double = 0.9,
+        maxTokens: Int = 2048,
     ): ApiResult {
         val endpoint = PROVIDER_ENDPOINTS[profile.provider]
             ?: return ApiResult(null, "Unsupported provider: ${profile.provider}")
@@ -4590,8 +4613,8 @@ User request: $prompt"""
                         .put(JSONObject().put("role", "system").put("content", instruction))
                         .put(JSONObject().put("role", "user").put("content", userContent)),
                 )
-                .put("temperature", 0.9)
-                .put("max_tokens", 2048)
+                .put("temperature", temperature)
+                .put("max_tokens", maxTokens)
 
             val builder = Request.Builder()
                 .url(endpoint)
@@ -4654,6 +4677,8 @@ User request: $prompt"""
         profile: ApiProfile,
         minimal: Boolean = false,
         instructionOverride: String? = null,
+        temperature: Double = 0.9,
+        maxTokens: Int = 2048,
     ): ApiResult {
         val endpoint = PROVIDER_ENDPOINTS["anthropic"]!!
         val instruction = when {
@@ -4664,7 +4689,7 @@ User request: $prompt"""
         return try {
             val payload = JSONObject()
                 .put("model", profile.model)
-                .put("max_tokens", 2048)
+                .put("max_tokens", maxTokens)
                 .put("system", instruction)
                 .put(
                     "messages",
@@ -5662,7 +5687,13 @@ User request: $prompt"""
                     }
                     appendLine("Produce the prioritized improvement plan now.")
                 }
-                result = runQuery(prompt, profiles, instructionOverride = RESEARCH_INSTRUCTION)
+                result = runQuery(
+                    prompt,
+                    profiles,
+                    instructionOverride = RESEARCH_INSTRUCTION,
+                    temperature = 0.35,
+                    maxTokens = 3072,
+                )
             } catch (e: Exception) {
                 unexpected = "${e.javaClass.simpleName}: ${e.message}"
             } finally {
@@ -6760,7 +6791,34 @@ User request: $prompt"""
 
     private fun aiModeInstruction(prompt: String): String {
         val configured = AI_MODES.firstOrNull { it.first == aiMode }?.second.orEmpty()
-        return if (configured == "__SMART__") AiIntent.smartInstruction(prompt) else configured
+        if (configured != "__SMART__") return configured
+        val instruction = AiIntent.smartInstruction(prompt)
+        val intent = AiIntent.detect(prompt)
+        val knowledgeTitle = when (intent) {
+            "CODE" -> "Secure Coding Checklist"
+            "LINK" -> "OWASP Top 10 (Web)"
+            "PHISHING" -> "Privacy by Design"
+            "THREAT", "INCIDENT" -> "MITRE ATT&CK Tactics"
+            "SINHALA" -> "Sinhala Security Terms"
+            else -> null
+        }
+        val knowledge = SecurityKnowledge.entries
+            .firstOrNull { it.title == knowledgeTitle }
+            ?.let { SecurityKnowledge.format(it) }
+        return if (knowledge.isNullOrBlank()) {
+            instruction
+        } else {
+            "$instruction\n\nRelevant defensive context:\n$knowledge"
+        }
+    }
+
+    private fun generationForMode(): Pair<Double, Int> = when (aiMode) {
+        "CODE REVIEW" -> 0.25 to 2048
+        "EXPERT" -> 0.35 to 3072
+        "SMART" -> 0.45 to 2560
+        "THREAT BRIEF" -> 0.5 to 2048
+        "DEFENSIVE" -> 0.6 to 2048
+        else -> 0.8 to 2048
     }
 
     private fun showTemplatesDialog() {
