@@ -617,6 +617,7 @@ Rules:
         findViewById<Button>(R.id.aiModeButton).setOnClickListener { cycleAiMode() }
         findViewById<Button>(R.id.templatesButton).setOnClickListener { showTemplatesDialog() }
         findViewById<Button>(R.id.knowledgeButton).setOnClickListener { showKnowledgeDialog() }
+        findViewById<Button>(R.id.modelListButton).setOnClickListener { showModelListDialog() }
         sinhalaMode = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(KEY_SINHALA_MODE, false)
         updateSinhalaControls()
@@ -1016,6 +1017,7 @@ Rules:
             R.id.verifyButton,
             R.id.summarizeButton,
             R.id.simplifyButton,
+            R.id.modelListButton,
         ).forEach { id -> applyPressFeedback(findViewById(id)) }
 
         val waInput = findViewById<EditText>(R.id.waNumberInput)
@@ -6835,6 +6837,37 @@ User request: $prompt"""
             .setNegativeButton("CLOSE", null)
             .show()
             .window?.setWindowAnimations(R.style.SentinalDialogAnimation)
+    }
+
+    private fun showModelListDialog() {
+        val profiles = readApiProfiles()
+        val stats = loadModelStats()
+        val body = if (profiles.isEmpty()) {
+            "No API profiles saved. Add one in Settings → SAVED API KEYS."
+        } else {
+            buildString {
+                append("Configured profiles: ${profiles.size}\n")
+                append("Active AI mode: $aiMode\n\n")
+                profiles.forEachIndexed { index, profile ->
+                    val stat = stats[modelStatKey(profile.provider, profile.model)]
+                    append("${index + 1}. ${profile.provider.uppercase()} / ${profile.model}\n")
+                    append("   Key: ${maskApiKey(profile.apiKey)}\n")
+                    if (stat != null) {
+                        append("   Success ${stat.successes} · Failure ${stat.failures} · ")
+                        append("Latency ${stat.latencyMs}ms")
+                        if (stat.cooldownUntil > System.currentTimeMillis()) {
+                            append(" · COOLDOWN")
+                        }
+                        append('\n')
+                    } else {
+                        append("   No health data yet\n")
+                    }
+                    append('\n')
+                }
+                append("Keys are masked. No credentials are shown or transmitted by this menu.")
+            }
+        }
+        showToolResult("MODEL PROFILES", body)
     }
 
     private fun showKnowledgeDialog() {

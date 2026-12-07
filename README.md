@@ -147,6 +147,7 @@ Android: use **AUTO IMPROVEMENT RESEARCH** in Tools / Security Tools, or enable 
 - Guard logs sanitize phone numbers, emails, OTP-like codes, and long tokens before persistence
 - Off states for STRICT SMS / OPERATOR SPAM are highlighted in amber in the status line
 - API key entries are checked against provider prefix format locally before saving (with a save-anyway override)
+- Settings → **LIST MODELS** shows active provider/model profiles, masked keys, and local health stats without exposing credentials
 
 ### avast-inspired defensive additions
 
