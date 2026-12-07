@@ -58,6 +58,8 @@ For a home-screen shortcut, copy `termux-widget/wormgpt` into `~/.shortcuts/` an
 
 A Kotlin/Android Studio project lives in [`android/`](android/README.md). You can build the APK in the cloud with the included GitHub Actions workflow — no local Android SDK needed — or open the folder in Android Studio. The app uses the same Master/Ruler styling, oni art, Termux UI startup sounds, and Gemini prompt, with the API key entered inside the app instead of embedded in source.
 
+CI publishes the APK under a custom name: `SentinalSecurity-build-<run-number>.apk`. Change `APK_NAME` in `.github/workflows/android.yml` to use a different filename pattern. The in-app updater accepts any `.apk` asset.
+
 ### Android chat features
 
 The chat screen includes:
